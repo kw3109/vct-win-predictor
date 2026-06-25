@@ -6,31 +6,49 @@ from dataclasses import dataclass
 ''' input: GET single VLR match page 
     output: raw HTMl file -> confirm server is responding
 '''
-webpage = requests.get("https://www.vlr.gg/660369/furia-vs-leviat-n-vct-2026-americas-stage-1-ur1")
-soup = BeautifulSoup(webpage.content, "html.parser")
-
-with open ("webpage.html", "w", encoding='utf-8') as f:
-    f.write(str(soup.prettify()))
+req = requests.get("https://www.vlr.gg/660369/furia-vs-leviat-n-vct-2026-americas-stage-1-ur1")
+webpage = BeautifulSoup(req.content, "html.parser")
 
 # Module 2: extract information from HTML file
-# ''' input: HTML webpage file
-#     output: map name, team 1 score, team 2 score, winner
-# '''
-# @dataclass
-# class team_data:
-#     team_name: str
-#     team_score: str
-#     map_played: str
+''' input: HTML webpage file
+    output: map name, team 1 score, team 2 score, winner
+'''
+@dataclass
+class MapResult:
+    game_id: str
+    map_name: str
+    winner_name: str
+    winner_score: int
+    loser_name: str
+    loser_score: int
 
-# with open ("webpage.html", "r", encoding='utf-8') as f:
-#     content = f.read()
-# soup = BeautifulSoup(content, "html.parser")
+results = []
+for game_div in webpage.select("div.vm-stats-game"):
+    game_id = game_div["data-game-id"]
+    # ignores game_id that doesn't need to be scraped
+    if game_id == "all":
+        continue
 
-# team_name = soup.find('div', class_="team-name").get_text("\n", strip=True)
-# team_score = soup.find('div', class_="score").get_text("\n", strip=True)
+    #removes unwanted text from variable map_name
+    map_span = game_div.select_one(".map span")
+    map_name = map_span.find(string=True, recursive=False).strip()
 
-# test_team = team_data(team_name, team_score, None)
-# print(test_team)
+    header = game_div.select_one(".vm-stats-game-header")
+    winner_name, winner_score, loser_name, loser_score = None, None, None, None
+
+    for team in header.select(".team"):
+        name = team.select_one(".team-name").get_text("\n", strip = True)
+        score_el = team.select_one(".score")
+        score = int(score_el.get_text("\n", strip = True))
+
+        if "mod-win" in score_el.get("class", []):
+            winner_name, winner_score = name, score
+        else:
+            loser_name, loser_score = name, score
+    
+    results.append(MapResult(game_id, map_name, winner_name, winner_score, loser_name, loser_score))
+
+
 
 
 
