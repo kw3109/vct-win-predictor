@@ -2,6 +2,8 @@ import requests
 from bs4 import BeautifulSoup
 from dataclasses import dataclass
 import sqlite3
+import re
+import time 
 
 # initialise dataclass MapResult
 @dataclass
@@ -13,23 +15,40 @@ class MapResult:
     loser_name: str
     loser_score: int
 
-# Module 1: fetch HTML webpage
+# Module 1: fetch all match pages from an event
 ''' 
-    input: GET single VLR match page 
-    output: raw HTMl file -> confirm server is responding
+    input: GET one VLR match event page
+    output: array of match HTML webpages to scrape
 '''
 def fetch(url):
+    results = []
     req = requests.get(url)
+    # wait 2 seconds 
+    time.sleep(2)
     webpage = BeautifulSoup(req.content, "html.parser")
-    return webpage
+    # pattern variable to isolate the specific syntax of match pages
+    pattern = re.compile(r'^/\d')
+
+    for match in webpage.select("div.wf-card"):
+        for link in match.select('a[href]'):
+            href = link.get('href')
+            if pattern.match(href):
+                results.append(href)
+    return results
 
 # Module 2: extract information from HTML file
 ''' 
     input: HTML webpage file
     output: map name, team 1 score, team 2 score, winner
 '''
-def extract(webpage):
+def extract(webpage_raw):
     results = []
+    base_url = "https://www.vlr.gg"
+    url = base_url + webpage_raw
+    req = requests.get(url)
+    time.sleep(2)
+    webpage = BeautifulSoup(req.content, "html.parser")
+    
     for game_div in webpage.select("div.vm-stats-game"):
         game_id = game_div["data-game-id"]
         # ignores game_id that doesn't need to be scraped
@@ -98,12 +117,14 @@ def store(results):
 
 #main function
 def main():
-    url = "https://www.vlr.gg/660369/furia-vs-leviat-n-vct-2026-americas-stage-1-ur1"
-    webpage = fetch(url)
-    print("Webpage has been fetched")
-    results = extract(webpage)
+    url = "https://www.vlr.gg/event/matches/2860/vct-2026-americas-stage-1/?series_id=all"
+    webpagelist = fetch(url)
+    print("Webpages have been fetched")
+    print(webpagelist)
+    for webpage in webpagelist:
+        results = extract(webpage)
+        store(results)
     print("Data has been extracted")
-    store(results)
     print("Data has been stored")
 
 if __name__=="__main__":
