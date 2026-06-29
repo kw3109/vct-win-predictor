@@ -7,3 +7,7 @@ This is my vct-win-predictor which I plan to develop by hand and program it line
 # 1. ingest.py:
 
 First module in the pipeline is complete! Honestly, this was pretty quick, albeit it only takes one event page and stores all the data in the database but all the core logic should be correct. The biggest problem I probably faced was trying to understand the logic of scraping and identifying specific elements I want to extract. Using beautiful soup, regex, and soup.find VS soup.select helped a lot. That was probably the main problem I spent most of my time trying to figure out. Building the database was pretty quick and only stopped by a couple of bugs that I faced, like specific syntax for building, but core logic is pretty straightforward. Onwards to the next module!
+
+#2. train.py:
+T3: point-in-time-feature builder
+Completed one build feature workflow that returns the difference in map winrate between two teams. Leakage-free feature has been verified by verify(), where only rows before match_date < as_of_date are considered. 
