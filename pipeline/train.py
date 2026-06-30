@@ -1,4 +1,5 @@
 import sqlite3
+import argparse
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import log_loss
 import random
@@ -49,22 +50,25 @@ def matrix():
     X_matrix = []
     Y_matrix = []
     metadata = []
+    game_ids = []
 
     conn = sqlite3.connect('map_data.db')
     cur = conn.cursor()
+    # order by game_id as a tie-breaker so a game's two mirror rows are adjacent
     cur.execute("""
-        SELECT team1_name, team2_name, map_name, date, won FROM maps
-        ORDER BY date ASC
+        SELECT game_id, team1_name, team2_name, map_name, date, won FROM maps
+        ORDER BY date ASC, game_id ASC
     """)
     database = cur.fetchall()
     conn.close()
-    
-    for row in database:
-        X_matrix.append([build_feature_windiff(row[0], row[1], row[2], row[3])])
-        Y_matrix.append(row[4])
-        metadata.append((row[0], row[1], row[2]))
 
-    return(metadata, X_matrix, Y_matrix)
+    for row in database:
+        game_ids.append(row[0])
+        X_matrix.append([build_feature_windiff(row[1], row[2], row[3], row[4])])
+        Y_matrix.append(row[5])
+        metadata.append((row[1], row[2], row[3], row[4]))
+
+    return(metadata, X_matrix, Y_matrix, game_ids)
 
 # splits the data into 80% train and 20% validation
 def temporal_split(X_matrix, Y_matrix):
@@ -108,7 +112,15 @@ def main():
     sample_test(data, f[1], f[2])
      
 if __name__=="__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--eval", action="store_true", help="run walk-forward CV evaluation")
+    args = parser.parse_args()
+
+    if args.eval:
+        from eval import run_eval
+        run_eval()
+    else:
+        main()
 
 
     

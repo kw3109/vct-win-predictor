@@ -11,5 +11,10 @@ First module in the pipeline is complete! Honestly, this was pretty quick, albei
 # 2. train.py:
 T3: point-in-time-feature builder
 Completed one build feature workflow that returns the difference in map winrate between two teams. Leakage-free feature has been verified by verify(), where only rows before match_date < as_of_date are considered. 
+
 T4: logistic regression model 
 Using the sci-kit learn module, a training matrix is built using the database (map_data.db), then 80% of the data is used as the training set and the other 20% as the validation set. fit() then takes the model trained with logistic regression and outputs the predcition, the prediction is compared to the test (holdout set) to compute a log loss. Finally, a random sample of y is used to confirm the validity of the model. Current progression: accuracy is around 50% due to the thin dataset.
+
+# 3. eval.py:
+T5: evaluation harness
+By using a walk-forward CV method, the whole dataset is used to train and test the model, in order to evaluate the efficacy. Comapring the log loss to a coin flip and the naive baseline, the model is unable to beat either. After changing the fold size and initial training size, and verifying the code, I realised it is simply a feature and not a bug. I also changed the way the folds are sliced by ensuring the mirrored rows are included in each fold to prevent any leakage from training to testing. Due to the point-in-time feature, maps that haven't been played yet simply don't provide any signal, meaning that the dataset is to thin to generate a valuable signal. But the good news is the full workflow of ingest -> store -> train -> evaluate works properly and provides a signal for me to improve on.
