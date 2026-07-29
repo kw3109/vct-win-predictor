@@ -12,8 +12,12 @@ class MapResult:
     map_name: str
     winner_name: str
     winner_score: int
+    winner_atk_won: int
+    winner_def_won: int
     loser_name: str
     loser_score: int
+    loser_atk_won: int
+    loser_def_won: int
     date: str
 
 # Module 1: fetch all match pages from an event
@@ -61,20 +65,29 @@ def extract(webpage_raw):
         map_name = map_span.find(string=True, recursive=False).strip()
 
         header = game_div.select_one(".vm-stats-game-header")
-        winner_name, winner_score, loser_name, loser_score = None, None, None, None
+        winner_name, winner_score, winner_atk, winner_def = None, None, None, None
+        loser_name, loser_score, loser_atk, loser_def = None, None, None, None
 
         for team in header.select(".team"):
             name = team.select_one(".team-name").get_text("\n", strip = True)
             score_el = team.select_one(".score")
             score = int(score_el.get_text("\n", strip = True))
+            # mod-t = rounds won on attack, mod-ct = rounds won on defense
+            atk_won = int(team.select_one(".mod-t").get_text(strip = True))
+            def_won = int(team.select_one(".mod-ct").get_text(strip = True))
 
             if "mod-win" in score_el.get("class", []):
-                winner_name, winner_score = name, score
+                winner_name, winner_score, winner_atk, winner_def = name, score, atk_won, def_won
             else:
-                loser_name, loser_score = name, score
+                loser_name, loser_score, loser_atk, loser_def = name, score, atk_won, def_won
         date = webpage.select_one("div.moment-tz-convert[data-utc-ts]")
         timestamp = date["data-utc-ts"].split(" ")[0]
-        results.append(MapResult(game_id, map_name, winner_name, winner_score, loser_name, loser_score, timestamp))
+        results.append(MapResult(
+            game_id, map_name,
+            winner_name, winner_score, winner_atk, winner_def,
+            loser_name, loser_score, loser_atk, loser_def,
+            timestamp
+        ))
         print(f"Match {game_id} at {timestamp} has been stored.")
     return results
 
@@ -96,6 +109,10 @@ def store(results):
             team1_score INTEGER,
             team2_name TEXT,
             team2_score INTEGER,
+            team1_atk_won INTEGER,
+            team1_def_won INTEGER,
+            team2_atk_won INTEGER,
+            team2_def_won INTEGER,
             won INTEGER,
             PRIMARY KEY (game_id, team1_name)
         );
@@ -104,18 +121,26 @@ def store(results):
         cur.execute(
             """
             INSERT OR IGNORE INTO maps
-            (game_id, map_name, date, team1_name, team1_score, team2_name, team2_score, won)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, 
-            (map_result.game_id, map_result.map_name, map_result.date, map_result.winner_name, map_result.winner_score, map_result.loser_name, map_result.loser_score, 1)
+            (game_id, map_name, date, team1_name, team1_score, team2_name, team2_score,
+             team1_atk_won, team1_def_won, team2_atk_won, team2_def_won, won)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (map_result.game_id, map_result.map_name, map_result.date,
+             map_result.winner_name, map_result.winner_score, map_result.loser_name, map_result.loser_score,
+             map_result.winner_atk_won, map_result.winner_def_won, map_result.loser_atk_won, map_result.loser_def_won,
+             1)
             )
         cur.execute(
             """
             INSERT OR IGNORE INTO maps
-            (game_id, map_name, date, team1_name, team1_score, team2_name, team2_score, won)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, 
-            (map_result.game_id, map_result.map_name, map_result.date, map_result.loser_name, map_result.loser_score, map_result.winner_name, map_result.winner_score, 0)
+            (game_id, map_name, date, team1_name, team1_score, team2_name, team2_score,
+             team1_atk_won, team1_def_won, team2_atk_won, team2_def_won, won)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (map_result.game_id, map_result.map_name, map_result.date,
+             map_result.loser_name, map_result.loser_score, map_result.winner_name, map_result.winner_score,
+             map_result.loser_atk_won, map_result.loser_def_won, map_result.winner_atk_won, map_result.winner_def_won,
+             0)
             )
     conn.commit()
 

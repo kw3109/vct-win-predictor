@@ -32,11 +32,118 @@ def fetch_features(team, map_name, as_of_date):
     winrate = wins/(wins + losses)
     return winrate
 
-# Module 2: builds the winrate_diff feature 
+# Module 2: builds the winrate_diff feature
 def build_feature_windiff(team1, team2, map_name, date):
     t1_wr = fetch_features(team1, map_name, date)
     t2_wr = fetch_features(team2, map_name, date)
     return (t1_wr - t2_wr)
+
+# T7: average round-margin for a team on a map, normalized to a 13-round map so it's roughly [-1, 1]
+def fetch_round_diff(team, map_name, as_of_date):
+    conn = sqlite3.connect('map_data.db')
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT team1_score, team2_score FROM maps
+        WHERE team1_name = ? AND map_name = ? AND date < ?
+        """, (team, map_name, as_of_date)
+    )
+    rows = cur.fetchall()
+    conn.close()
+
+    if not rows:
+        return 0.0
+    margins = [(t1 - t2) / 13 for t1, t2 in rows]
+    return sum(margins) / len(margins)
+
+def build_feature_round_diff(team1, team2, map_name, date):
+    t1_rd = fetch_round_diff(team1, map_name, date)
+    t2_rd = fetch_round_diff(team2, map_name, date)
+    return (t1_rd - t2_rd)
+
+# T7: attack-side and defense-side round win rates for a team on a map
+# team's attack rounds played = team's atk rounds won + opponent's def rounds won (every attack round
+# is won either by the attacker or by the defender), and symmetrically for defense rounds.
+def fetch_side_rates(team, map_name, as_of_date):
+    conn = sqlite3.connect('map_data.db')
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT team1_atk_won, team1_def_won, team2_atk_won, team2_def_won FROM maps
+        WHERE team1_name = ? AND map_name = ? AND date < ?
+        """, (team, map_name, as_of_date)
+    )
+    rows = cur.fetchall()
+    conn.close()
+
+    if not rows:
+        return (0.0, 0.0)
+
+    atk_won = sum(r[0] for r in rows)
+    def_won = sum(r[1] for r in rows)
+    atk_played = atk_won + sum(r[3] for r in rows)
+    def_played = def_won + sum(r[2] for r in rows)
+
+    atk_rate = atk_won / atk_played if atk_played else 0.0
+    def_rate = def_won / def_played if def_played else 0.0
+    return (atk_rate, def_rate)
+
+def build_feature_side_diff(team1, team2, map_name, date):
+    t1_atk, t1_def = fetch_side_rates(team1, map_name, date)
+    t2_atk, t2_def = fetch_side_rates(team2, map_name, date)
+    return (t1_atk - t2_atk, t1_def - t2_def)
+
+# T7: rolling form — win rate over a team's last n maps, across any map
+def fetch_rolling_form(team, as_of_date, n=5):
+    conn = sqlite3.connect('map_data.db')
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT won FROM maps
+        WHERE team1_name = ? AND date < ?
+        ORDER BY date DESC
+        LIMIT ?
+        """, (team, as_of_date, n)
+    )
+    rows = cur.fetchall()
+    conn.close()
+
+    if not rows:
+        return 0.0
+    return sum(r[0] for r in rows) / len(rows)
+
+def build_feature_form_diff(team1, team2, date, n=5):
+    t1_form = fetch_rolling_form(team1, date, n)
+    t2_form = fetch_rolling_form(team2, date, n)
+    return (t1_form - t2_form)
+
+# T7: head-to-head — team1's win rate specifically against team2, centered to [-1, 1] so
+# "no history" (0.0) reads as neutral rather than "team1 always lost"
+def fetch_h2h(team1, team2, as_of_date):
+    conn = sqlite3.connect('map_data.db')
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT won FROM maps
+        WHERE team1_name = ? AND team2_name = ? AND date < ?
+        """, (team1, team2, as_of_date)
+    )
+    rows = cur.fetchall()
+    conn.close()
+
+    if not rows:
+        return 0.0
+    win_rate = sum(r[0] for r in rows) / len(rows)
+    return win_rate * 2 - 1
+
+# T7: full feature vector combining win-rate diff, round-margin diff, side-rate diffs, form diff, and H2H
+def build_features(team1, team2, map_name, date):
+    windiff = build_feature_windiff(team1, team2, map_name, date)
+    round_diff = build_feature_round_diff(team1, team2, map_name, date)
+    atk_diff, def_diff = build_feature_side_diff(team1, team2, map_name, date)
+    form_diff = build_feature_form_diff(team1, team2, date)
+    h2h = fetch_h2h(team1, team2, date)
+    return [windiff, round_diff, atk_diff, def_diff, form_diff, h2h]
 
 # Module 3: verifies the point-in-time feature is built correctly
 def verify_build(team1_name, team2_name, map_name, date1, date2):
@@ -64,7 +171,7 @@ def matrix():
 
     for row in database:
         game_ids.append(row[0])
-        X_matrix.append([build_feature_windiff(row[1], row[2], row[3], row[4])])
+        X_matrix.append(build_features(row[1], row[2], row[3], row[4]))
         Y_matrix.append(row[5])
         metadata.append((row[1], row[2], row[3], row[4]))
 
