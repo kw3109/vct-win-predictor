@@ -1,36 +1,49 @@
 import sqlite3
 import argparse
+from datetime import date as _date
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import log_loss
 import random
+
+# T8: shared shrinkage + time-decay helpers.
+# HALFLIFE_DAYS: a game this many days old counts for half as much as a fresh one.
+# SHRINK_K: pseudo-count of neutral "prior" games blended in — the more games we have, the less it matters.
+HALFLIFE_DAYS = 60
+SHRINK_K = 3
+
+def _decay_weight(row_date, as_of_date, halflife_days=HALFLIFE_DAYS):
+    days = (_date.fromisoformat(as_of_date) - _date.fromisoformat(row_date)).days
+    return 0.5 ** (days / halflife_days)
+
+# shrinks a decay-weighted rate toward `prior` — thin/old history pulls hard toward the prior,
+# lots of recent history barely moves off the raw weighted rate
+def _shrink_rate(weighted_hits, weighted_total, k=SHRINK_K, prior=0.5):
+    return (weighted_hits + k * prior) / (weighted_total + k)
 
 # Module 1: fetch features and compute winrate
 def fetch_features(team, map_name, as_of_date):
     conn = sqlite3.connect('map_data.db')
     cur = conn.cursor()
-    wins = 0
-    losses = 0
-    
+
     # date < as_of_date is one of the most important features to ensure the model is leakage-free
     cur.execute(
         """
-        SELECT won FROM maps
+        SELECT won, date FROM maps
         WHERE team1_name = ? AND map_name = ? AND date < ?
         """, (team, map_name, as_of_date)
     )
     rows = cur.fetchall()
     conn.close()
 
-    for row in rows:
-        if row[0] == 1:
-            wins += 1
-        else:
-            losses += 1
+    weighted_wins = 0.0
+    weighted_total = 0.0
+    for won, row_date in rows:
+        w = _decay_weight(row_date, as_of_date)
+        weighted_wins += won * w
+        weighted_total += w
 
-    if wins == 0 and losses == 0:
-        return 0.0
-    winrate = wins/(wins + losses)
-    return winrate
+    # no rows -> weighted_total is 0 -> shrink_rate collapses to the neutral prior (0.5)
+    return _shrink_rate(weighted_wins, weighted_total)
 
 # Module 2: builds the winrate_diff feature
 def build_feature_windiff(team1, team2, map_name, date):
@@ -38,30 +51,37 @@ def build_feature_windiff(team1, team2, map_name, date):
     t2_wr = fetch_features(team2, map_name, date)
     return (t1_wr - t2_wr)
 
-# T7: average round-margin for a team on a map, normalized to a 13-round map so it's roughly [-1, 1]
+# T7/T8: average round-margin for a team on a map, normalized to a 13-round map so it's roughly
+# [-1, 1], decay-weighted by recency and shrunk toward 0 when history is thin or old
 def fetch_round_diff(team, map_name, as_of_date):
     conn = sqlite3.connect('map_data.db')
     cur = conn.cursor()
     cur.execute(
         """
-        SELECT team1_score, team2_score FROM maps
+        SELECT team1_score, team2_score, date FROM maps
         WHERE team1_name = ? AND map_name = ? AND date < ?
         """, (team, map_name, as_of_date)
     )
     rows = cur.fetchall()
     conn.close()
 
-    if not rows:
-        return 0.0
-    margins = [(t1 - t2) / 13 for t1, t2 in rows]
-    return sum(margins) / len(margins)
+    weighted_margin = 0.0
+    weighted_total = 0.0
+    for t1, t2, row_date in rows:
+        w = _decay_weight(row_date, as_of_date)
+        weighted_margin += ((t1 - t2) / 13) * w
+        weighted_total += w
+
+    # shrink toward 0 (a pseudo-count of SHRINK_K neutral games with margin 0)
+    return weighted_margin / (weighted_total + SHRINK_K)
 
 def build_feature_round_diff(team1, team2, map_name, date):
     t1_rd = fetch_round_diff(team1, map_name, date)
     t2_rd = fetch_round_diff(team2, map_name, date)
     return (t1_rd - t2_rd)
 
-# T7: attack-side and defense-side round win rates for a team on a map
+# T7/T8: attack-side and defense-side round win rates for a team on a map, decay-weighted by
+# recency and shrunk toward 0.5 when history is thin or old.
 # team's attack rounds played = team's atk rounds won + opponent's def rounds won (every attack round
 # is won either by the attacker or by the defender), and symmetrically for defense rounds.
 def fetch_side_rates(team, map_name, as_of_date):
@@ -69,23 +89,23 @@ def fetch_side_rates(team, map_name, as_of_date):
     cur = conn.cursor()
     cur.execute(
         """
-        SELECT team1_atk_won, team1_def_won, team2_atk_won, team2_def_won FROM maps
+        SELECT team1_atk_won, team1_def_won, team2_atk_won, team2_def_won, date FROM maps
         WHERE team1_name = ? AND map_name = ? AND date < ?
         """, (team, map_name, as_of_date)
     )
     rows = cur.fetchall()
     conn.close()
 
-    if not rows:
-        return (0.0, 0.0)
+    w_atk_won = w_atk_played = w_def_won = w_def_played = 0.0
+    for t1_atk, t1_def, t2_atk, t2_def, row_date in rows:
+        w = _decay_weight(row_date, as_of_date)
+        w_atk_won += t1_atk * w
+        w_atk_played += (t1_atk + t2_def) * w
+        w_def_won += t1_def * w
+        w_def_played += (t1_def + t2_atk) * w
 
-    atk_won = sum(r[0] for r in rows)
-    def_won = sum(r[1] for r in rows)
-    atk_played = atk_won + sum(r[3] for r in rows)
-    def_played = def_won + sum(r[2] for r in rows)
-
-    atk_rate = atk_won / atk_played if atk_played else 0.0
-    def_rate = def_won / def_played if def_played else 0.0
+    atk_rate = _shrink_rate(w_atk_won, w_atk_played)
+    def_rate = _shrink_rate(w_def_won, w_def_played)
     return (atk_rate, def_rate)
 
 def build_feature_side_diff(team1, team2, map_name, date):
@@ -93,13 +113,14 @@ def build_feature_side_diff(team1, team2, map_name, date):
     t2_atk, t2_def = fetch_side_rates(team2, map_name, date)
     return (t1_atk - t2_atk, t1_def - t2_def)
 
-# T7: rolling form — win rate over a team's last n maps, across any map
+# T7/T8: rolling form — decay-weighted win rate over a team's last n maps (across any map),
+# shrunk toward 0.5 when there are fewer than n games of history
 def fetch_rolling_form(team, as_of_date, n=5):
     conn = sqlite3.connect('map_data.db')
     cur = conn.cursor()
     cur.execute(
         """
-        SELECT won FROM maps
+        SELECT won, date FROM maps
         WHERE team1_name = ? AND date < ?
         ORDER BY date DESC
         LIMIT ?
@@ -108,32 +129,42 @@ def fetch_rolling_form(team, as_of_date, n=5):
     rows = cur.fetchall()
     conn.close()
 
-    if not rows:
-        return 0.0
-    return sum(r[0] for r in rows) / len(rows)
+    weighted_wins = 0.0
+    weighted_total = 0.0
+    for won, row_date in rows:
+        w = _decay_weight(row_date, as_of_date)
+        weighted_wins += won * w
+        weighted_total += w
+
+    return _shrink_rate(weighted_wins, weighted_total)
 
 def build_feature_form_diff(team1, team2, date, n=5):
     t1_form = fetch_rolling_form(team1, date, n)
     t2_form = fetch_rolling_form(team2, date, n)
     return (t1_form - t2_form)
 
-# T7: head-to-head — team1's win rate specifically against team2, centered to [-1, 1] so
-# "no history" (0.0) reads as neutral rather than "team1 always lost"
+# T7/T8: head-to-head — team1's decay-weighted win rate specifically against team2, shrunk toward
+# 0.5 then centered to [-1, 1] so "no/thin history" reads as neutral (0.0) rather than "always lost"
 def fetch_h2h(team1, team2, as_of_date):
     conn = sqlite3.connect('map_data.db')
     cur = conn.cursor()
     cur.execute(
         """
-        SELECT won FROM maps
+        SELECT won, date FROM maps
         WHERE team1_name = ? AND team2_name = ? AND date < ?
         """, (team1, team2, as_of_date)
     )
     rows = cur.fetchall()
     conn.close()
 
-    if not rows:
-        return 0.0
-    win_rate = sum(r[0] for r in rows) / len(rows)
+    weighted_wins = 0.0
+    weighted_total = 0.0
+    for won, row_date in rows:
+        w = _decay_weight(row_date, as_of_date)
+        weighted_wins += won * w
+        weighted_total += w
+
+    win_rate = _shrink_rate(weighted_wins, weighted_total)
     return win_rate * 2 - 1
 
 # T7: full feature vector combining win-rate diff, round-margin diff, side-rate diffs, form diff, and H2H
@@ -187,9 +218,14 @@ def temporal_split(X_matrix, Y_matrix):
 
     return (x_train, y_train, x_test, y_test, n)
 
+# T8: C=0.3 (stronger-than-default L2 penalty) shrinks coefficients toward 0 — model-level
+# shrinkage, on top of the feature-level shrinkage above, since 6 features over ~100 games overfits
+# fast at the sklearn default of C=1.0
+MODEL_C = 0.3
+
 # fit the data using logistic regression
 def fit(x_train, y_train, x_test, y_test):
-    train = LogisticRegression(random_state = 0).fit(x_train, y_train)
+    train = LogisticRegression(random_state = 0, C = MODEL_C).fit(x_train, y_train)
     predict = train.predict_proba(x_test)
 
     ll = log_loss(y_test, predict)

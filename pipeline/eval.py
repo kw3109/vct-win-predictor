@@ -1,10 +1,11 @@
 import sqlite3
-from train import matrix 
+from train import matrix
 import math
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import log_loss
 from sklearn.metrics import brier_score_loss
 from train import fetch_features
+from train import MODEL_C
 from math import floor
 
 
@@ -44,7 +45,7 @@ def walk_forward_cv(X_matrix, Y_matrix, game_ids, fold_size):
         X_test = [X_matrix[r] for r in test_rows]
         Y_test = [Y_matrix[r] for r in test_rows]
 
-        model = LogisticRegression(random_state=0).fit(X_train, Y_train)
+        model = LogisticRegression(random_state=0, C=MODEL_C).fit(X_train, Y_train)
         Y_predict = model.predict_proba(X_test)[:, 1]
 
         fold_ll = log_loss(Y_test, Y_predict)
