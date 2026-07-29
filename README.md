@@ -22,3 +22,11 @@ T8: This ticket adds shrinkage and time-decay. Some matches that are dated furth
 # 3. eval.py:
 T5: evaluation harness
 By using a walk-forward CV method, the whole dataset is used to train and test the model, in order to evaluate the efficacy. Comapring the log loss to a coin flip and the naive baseline, the model is unable to beat either. After changing the fold size and initial training size, and verifying the code, I realised it is simply a feature and not a bug. I also changed the way the folds are sliced by ensuring the mirrored rows are included in each fold to prevent any leakage from training to testing. Due to the point-in-time feature, maps that haven't been played yet simply don't provide any signal, meaning that the dataset is to thin to generate a valuable signal. But the good news is the full workflow of ingest -> store -> train -> evaluate works properly and provides a signal for me to improve on.
+
+# 4. series.py:
+T9: series-win math
+Converts a per-map win probability into a series win probability, since VCT matches are best-of-N maps (Bo1/Bo3/Bo5). Why is this necessary? For example, if a team has a 60% chance of winning a certain map, what is their chance to win a Bo5? That's basically what series.py answers. Additionally, a Monte Carlo simulation is used to verify the analytic formula I built. 
+
+# 5. cli.py: 
+T10: command line entrypoint
+This file ties together all three pipeline stages (scraping, training and predicting) into one tool with subcommands. I used Python's argparse module to dispatch the functions based on the word that you type.
