@@ -33,3 +33,11 @@ This file ties together all three pipeline stages (scraping, training and predic
 
 # 6. lockbox.py:
 T11: Originally, this project was meant to be evaluated against the match results of VCT Masters London 2026 and to evaluate the prediction accuracy of my model. During the training, the model has not touched this data at all, making the test viable and accuracte in order to determine the model's accuracy. After ingesting more data from all Stage 1 events, lockbox.py has now been evaluated leading to a model log-loss of 0.6788 beating both the coinflip baseline and the naive baseline on the held-out international event. 
+
+# Remarks:
+
+Looking back at the whole build, the project went through basically the exact arc I was hoping for: scrape -> store -> point-in-time feature -> model -> evaluate -> improve -> verify against something real. The most interesting turn was T7/T8 vs T11. Adding more features (T7) and then shrinkage/time-decay (T8) genuinely improved and stabilized the model on the walk-forward CV, but it still couldn't beat the naive baseline on the Americas-only dataset. Turns out the ceiling was just data volume: once I ingested all four regions' Stage 1s instead of just Americas, the exact same pipeline beat both the coin-flip and naive baselines on Masters London 2026, a real event it never touched during tuning. The actual bottleneck was having enough matches for the point-in-time stats to mean something.
+
+The other satisfying piece was the leakage discipline holding up the whole way through. Every feature (win rate, round diff, side rates, rolling form, H2H) is built strictly from `date < as_of_date`, and that discipline is what made the lockbox result trustworthy instead of just a lucky number - if any of that had leaked, beating the baseline on a real held-out tournament wouldn't mean anything.
+
+Currently, after everything has been built, it is clear that the model is well calibrated, with the predicitons lining up quite well with each prob range bucket. The problem is that the model doesn't reliabily predict anything with the results staying clustered around 50%. The next step is simply to ingest more data. 
