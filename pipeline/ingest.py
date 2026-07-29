@@ -3,7 +3,18 @@ from bs4 import BeautifulSoup
 from dataclasses import dataclass
 import sqlite3
 import re
-import time 
+import time
+
+# retries transient connection/SSL errors (VLR occasionally resets the connection under
+# sustained scraping) with a short backoff, instead of letting one flaky request kill the run
+def get_with_retry(url, retries=3, backoff=3):
+    for attempt in range(1, retries + 1):
+        try:
+            return requests.get(url)
+        except requests.exceptions.RequestException:
+            if attempt == retries:
+                raise
+            time.sleep(backoff * attempt)
 
 # initialise dataclass MapResult
 @dataclass
@@ -27,7 +38,7 @@ class MapResult:
 '''
 def fetch(url):
     results = []
-    req = requests.get(url)
+    req = get_with_retry(url)
     # wait 2 seconds 
     time.sleep(2)
     webpage = BeautifulSoup(req.content, "html.parser")
@@ -50,7 +61,7 @@ def extract(webpage_raw):
     results = []
     base_url = "https://www.vlr.gg"
     url = base_url + webpage_raw
-    req = requests.get(url)
+    req = get_with_retry(url)
     time.sleep(2)
     webpage = BeautifulSoup(req.content, "html.parser")
     

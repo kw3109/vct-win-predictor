@@ -30,3 +30,6 @@ Converts a per-map win probability into a series win probability, since VCT matc
 # 5. cli.py: 
 T10: command line entrypoint
 This file ties together all three pipeline stages (scraping, training and predicting) into one tool with subcommands. I used Python's argparse module to dispatch the functions based on the word that you type.
+
+# 6. lockbox.py:
+T11: Originally, this project was meant to be evaluated against the match results of VCT Masters London 2026 and to evaluate the prediction accuracy of my model. During the training, the model has not touched this data at all, making the test viable and accuracte in order to determine the model's accuracy. After ingesting more data from all Stage 1 events, lockbox.py has now been evaluated leading to a model log-loss of 0.6788 beating both the coinflip baseline and the naive baseline on the held-out international event. 
